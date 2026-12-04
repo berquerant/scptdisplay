@@ -124,7 +124,15 @@ async fn execute_cmd(cmd: Commands, osascript: String) -> Result<Data, ErrorData
 
 #[tool_router(server_handler)]
 impl ScptdisplayMcpServer {
-    #[tool(description = "Posts a macOS desktop notification banner using Notification Center")]
+    #[tool(
+        description = "Posts a macOS desktop notification banner using Notification Center",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
     async fn notification(
         &self,
         Parameters(params): Parameters<NotificationParams>,
@@ -148,7 +156,15 @@ impl ScptdisplayMcpServer {
         Ok(Json(NotificationResult { success: true }))
     }
 
-    #[tool(description = "Displays a standardized macOS alert dialog with 1 to 3 buttons")]
+    #[tool(
+        description = "Displays a standardized macOS alert dialog with 1 to 3 buttons",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
     async fn alert(
         &self,
         Parameters(params): Parameters<AlertParams>,
@@ -192,7 +208,13 @@ impl ScptdisplayMcpServer {
     }
 
     #[tool(
-        description = "Displays an interactive macOS dialog with buttons and optional text field"
+        description = "Displays an interactive macOS dialog with buttons and optional text field",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
     )]
     async fn dialog(
         &self,
@@ -349,5 +371,37 @@ mod tests {
             giving_up_after: None,
         };
         assert!(server.dialog(Parameters(params)).await.is_err());
+    }
+
+    #[test]
+    fn test_tool_annotations() {
+        let tools = ScptdisplayMcpServer::tool_router().list_all();
+        let expected_names = ["notification", "alert", "dialog"];
+        assert_eq!(tools.len(), expected_names.len());
+        for name in expected_names {
+            let tool = tools
+                .iter()
+                .find(|t| t.name == name)
+                .unwrap_or_else(|| panic!("missing tool {name}"));
+            let annotations = tool
+                .annotations
+                .as_ref()
+                .unwrap_or_else(|| panic!("missing annotations on tool {name}"));
+            assert_eq!(annotations.read_only_hint, Some(false), "{name}");
+            assert_eq!(annotations.destructive_hint, Some(false), "{name}");
+            assert_eq!(annotations.idempotent_hint, Some(false), "{name}");
+            assert_eq!(annotations.open_world_hint, Some(false), "{name}");
+        }
+
+        let serialized = serde_json::to_value(&tools).unwrap();
+        let arr = serialized.as_array().unwrap();
+        assert_eq!(arr.len(), expected_names.len());
+        for item in arr {
+            let ann = &item["annotations"];
+            assert_eq!(ann["readOnlyHint"], serde_json::json!(false));
+            assert_eq!(ann["destructiveHint"], serde_json::json!(false));
+            assert_eq!(ann["idempotentHint"], serde_json::json!(false));
+            assert_eq!(ann["openWorldHint"], serde_json::json!(false));
+        }
     }
 }

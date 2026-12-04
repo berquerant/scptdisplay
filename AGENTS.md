@@ -128,6 +128,7 @@ Always ensure `cargo test`, `cargo clippy -- -D warnings`, and `cargo fmt -- --c
 - Conversions (`From<Cmd> for String`, `From<Cmd> for Command`) must safely handle empty command vectors without panicking.
 - In the MCP server (`src/mcp.rs`), synchronous child process executions are offloaded to `tokio::task::spawn_blocking` to avoid starving the async Tokio runtime when awaiting user dialog interactions.
 - Dialog and alert buttons are validated to enforce AppleScript's upper limit of 3 buttons.
+- All UI-mutating MCP tools in `src/mcp.rs` must declare `ToolAnnotations` with `read_only_hint = false`, `destructive_hint = false`, `idempotent_hint = false`, and `open_world_hint = false`.
 
 ### 6.5 Anti-Spoofing & Origin Attribution
 - All displayed notifications, alerts, and dialogs automatically identify `scptdisplay` as their source to prevent notification spoofing, phishing, and deceptive system dialogs:
