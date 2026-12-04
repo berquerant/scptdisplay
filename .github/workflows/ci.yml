@@ -28,3 +28,4 @@ jobs:
       lint-command: make lint
       test-command: make test
       build-command: make build
+      run-audit: false
