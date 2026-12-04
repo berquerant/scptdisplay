@@ -87,8 +87,11 @@ scptdisplay mcp
 ```
 
 #### MCP Tools Provided:
+
+All 3 tools are annotated with `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, and `openWorldHint: false`.
+
 - `notification`: Posts a macOS desktop notification banner using Notification Center.
-  - Parameters: `text` (string), `title` (string), `subtitle` (string), `sound_name` (string).
+  - Parameters: `text` (string), `title` (string), `subtitle` (string), `sound_name` (string). At least one of `text` or `title` is required.
 - `alert`: Displays a standardized alert dialog with 1 to 3 buttons.
   - Parameters: `text` (string, required), `message` (string), `alert_type` ("informational" | "warning" | "critical"), `buttons` (array of strings), `default_button` (string), `cancel_button` (string), `giving_up_after` (integer).
 - `dialog`: Displays an interactive dialog with buttons and optional text field.
