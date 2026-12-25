@@ -18,14 +18,14 @@ jobs:
   actions-lock-verify:
     permissions:
       contents: read # checkout repository to verify actions.lock
-    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.10.1
+    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.12.0
 
   ci:
     permissions:
       contents: read # checkout repository for Rust CI
-    uses: berquerant/reusable-workflows/.github/workflows/rust-ci.yml@v0.10.1
+    uses: berquerant/reusable-workflows/.github/workflows/rust-mise-ci.yml@v0.12.0
     with:
-      lint-command: make lint
-      test-command: make test
-      build-command: make build
+      lint-command: mise run lint
+      test-command: mise run test
+      build-command: mise run build
       run-audit: false
