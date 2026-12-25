@@ -178,3 +178,29 @@ To prevent notification spoofing, phishing, and deceptive UI prompts masqueradin
   `System Settings > Privacy & Security > Automation`
 - **Notification Permission**: Notification banners require notifications to be enabled for the terminal or executing application under:
   `System Settings > Notifications`
+
+---
+
+# Development
+
+This repository uses [mise](https://mise.jdx.dev/) to manage development tools (`rust`, `node`, `@modelcontextprotocol/inspector`, `shellcheck`, `shfmt`) and tasks:
+
+```shell
+# Install development tools
+mise install
+
+# Run all lint checks (cargo fmt, clippy, shellcheck/shfmt, MCP Inspector strict check)
+mise run lint
+
+# Run unit tests
+mise run test
+
+# Build binary
+mise run build
+
+# Run full CI suite
+mise run ci
+
+# Format Rust code and shell scripts
+mise run fmt
+```

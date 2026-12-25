@@ -1,8 +1,13 @@
+mod schema;
+
 use crate::cli::{AlertType, Commands};
 use crate::response::Data;
 use rmcp::{
-    handler::server::wrapper::{Json, Parameters},
-    schemars, tool, tool_router, ErrorData,
+    handler::server::{
+        router::tool::ToolRouter,
+        wrapper::{Json, Parameters},
+    },
+    schemars, tool, tool_handler, tool_router, ErrorData, ServerHandler,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,6 +29,12 @@ impl ScptdisplayMcpServer {
         Self {
             osascript: osascript.into(),
         }
+    }
+
+    pub fn tool_router() -> ToolRouter<Self> {
+        let mut router = Self::raw_tool_router();
+        schema::normalize_tool_router(&mut router);
+        router
     }
 }
 
@@ -122,7 +133,7 @@ async fn execute_cmd(cmd: Commands, osascript: String) -> Result<Data, ErrorData
         .map_err(|e| ErrorData::internal_error(e.to_string(), None))
 }
 
-#[tool_router(server_handler)]
+#[tool_router(router = raw_tool_router)]
 impl ScptdisplayMcpServer {
     #[tool(
         description = "Posts a macOS desktop notification banner using Notification Center",
@@ -263,6 +274,9 @@ impl ScptdisplayMcpServer {
     }
 }
 
+#[tool_handler(router = Self::tool_router())]
+impl ServerHandler for ScptdisplayMcpServer {}
+
 pub async fn run_mcp_server() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     run_mcp_server_with_osascript("/usr/bin/osascript").await
 }
@@ -281,6 +295,61 @@ pub async fn run_mcp_server_with_osascript(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+
+    fn has_schema_type_keyword(obj: &serde_json::Map<String, Value>) -> bool {
+        ["type", "anyOf", "oneOf", "allOf", "$ref"]
+            .iter()
+            .any(|k| obj.contains_key(*k))
+    }
+
+    fn collect_schema_issues(path: &str, value: &Value, issues: &mut Vec<String>) {
+        match value {
+            Value::Bool(b) => issues.push(format!("{path} is boolean schema ({b})")),
+            Value::Object(obj) => {
+                if obj.is_empty() {
+                    issues.push(format!("{path} is empty schema {{}}"));
+                }
+                if let Some(Value::Array(types)) = obj.get("type") {
+                    issues.push(format!(
+                        "{path} has array type {types:?} (use anyOf single-type branches)"
+                    ));
+                }
+                if let Some(Value::Object(props)) = obj.get("properties") {
+                    for (prop_name, prop_val) in props {
+                        let sub_path = format!("{path}.{prop_name}");
+                        if let Value::Object(prop_obj) = prop_val {
+                            if !has_schema_type_keyword(prop_obj) {
+                                issues
+                                    .push(format!("{sub_path} has no type/anyOf/oneOf/allOf/$ref"));
+                            }
+                        }
+                        collect_schema_issues(&sub_path, prop_val, issues);
+                    }
+                }
+                if let Some(items) = obj.get("items") {
+                    collect_schema_issues(&format!("{path}[]"), items, issues);
+                }
+                if let Some(Value::Object(defs)) = obj.get("$defs") {
+                    for (def_name, def_val) in defs {
+                        collect_schema_issues(&format!("{path}.$defs.{def_name}"), def_val, issues);
+                    }
+                }
+                for keyword in ["anyOf", "oneOf", "allOf"] {
+                    if let Some(Value::Array(branches)) = obj.get(keyword) {
+                        for (i, branch) in branches.iter().enumerate() {
+                            collect_schema_issues(
+                                &format!("{path}.{keyword}[{i}]"),
+                                branch,
+                                issues,
+                            );
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 
     #[tokio::test]
     async fn test_notification_params_validation() {
@@ -320,7 +389,7 @@ mod tests {
             giving_up_after: None,
         };
         let res = server.alert(Parameters(params)).await.unwrap();
-        assert_eq!(res.0.gave_up, false);
+        assert!(!res.0.gave_up);
     }
 
     #[tokio::test]
@@ -338,7 +407,7 @@ mod tests {
             giving_up_after: None,
         };
         let res = server.dialog(Parameters(params)).await.unwrap();
-        assert_eq!(res.0.gave_up, false);
+        assert!(!res.0.gave_up);
     }
 
     #[tokio::test]
@@ -403,5 +472,26 @@ mod tests {
             assert_eq!(ann["idempotentHint"], serde_json::json!(false));
             assert_eq!(ann["openWorldHint"], serde_json::json!(false));
         }
+    }
+
+    #[test]
+    fn test_tool_schemas_are_strictly_typed() {
+        let tools = ScptdisplayMcpServer::tool_router().list_all();
+        assert_eq!(tools.len(), 3);
+
+        let mut issues = Vec::new();
+        for tool in tools {
+            let input_val = Value::Object((*tool.input_schema).clone());
+            collect_schema_issues(&format!("{}(IN)", tool.name), &input_val, &mut issues);
+            if let Some(output_schema) = &tool.output_schema {
+                let output_val = Value::Object((**output_schema).clone());
+                collect_schema_issues(&format!("{}(OUT)", tool.name), &output_val, &mut issues);
+            }
+        }
+        assert!(
+            issues.is_empty(),
+            "MCP tool schemas contain strict portability issues:\n{}",
+            issues.join("\n")
+        );
     }
 }

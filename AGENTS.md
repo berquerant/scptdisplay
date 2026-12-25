@@ -44,7 +44,11 @@ scptdisplay/
 ├── .github/
 │   ├── dependabot.yml       # Dependabot configuration (cargo, github-actions)
 │   └── workflows/
-│       └── ci.yml           # GitHub Actions CI workflow (lint, test, build)
+│       ├── actions.lock     # GitHub Actions lockfile verified by gh-actions-lock
+│       └── ci.yml           # GitHub Actions CI workflow (rust-mise-ci, actions-lock-verify)
+├── bin/
+│   ├── check-mcp-inspector.sh # Runs @modelcontextprotocol/inspector strict tools/list check
+│   └── lint.sh              # Shell script linter/formatter wrapper (shellcheck, shfmt)
 ├── src/
 │   ├── lib.rs               # Library root re-exporting modules for internal and external use
 │   ├── main.rs              # Application entry point: logging, argument parsing, child process execution, exit status handling
@@ -55,12 +59,14 @@ scptdisplay/
 │   │   ├── origin.rs        # Anti-spoofing origin attribution helpers and formatting
 │   │   └── script.rs        # AppleScript command synthesis and logging scripts
 │   ├── cmd.rs               # `Cmd` abstraction managing process command vectors and argument construction
-│   ├── mcp.rs               # Model Context Protocol (MCP) stdio server implementation using `rmcp`
+│   ├── mcp/                 # Model Context Protocol (MCP) stdio server module using `rmcp`
+│   │   ├── mod.rs           # MCP server handler, tool router, and tool definitions
+│   │   └── schema.rs        # JSON Schema normalization splitting multi-type arrays into `anyOf` branches
 │   ├── parse.rs             # AppleScript input escaping (`Input`) and record output parsing (`Output`)
 │   └── response.rs          # Unified JSON `Response`, status `Code`, and subcommand `Data` models
+├── .mise.toml               # mise toolchain and task definitions
 ├── Cargo.lock               # Cargo dependency lockfile
 ├── Cargo.toml               # Package manifest and dependencies
-├── Makefile                 # Make task definitions (`test`, `lint`, `format`, `clippy`, `ci`)
 ├── README.md                # User-facing documentation and usage guide
 └── AGENTS.md                # Agent operational guide and architecture documentation
 ```
@@ -69,33 +75,37 @@ scptdisplay/
 
 ## 5. Development Tasks & Verification Commands
 
-All development tasks should be verified with Cargo or `make`:
+This repository uses [mise](https://mise.jdx.dev/) (`.mise.toml`) to manage development tools (`rust`, `node`, `@modelcontextprotocol/inspector`, `shellcheck`, `shfmt`) and tasks:
 
 ```shell
+# Install pinned development tools
+mise install
+
 # Run unit tests
-cargo test
-# or: make test
+mise run test
+# or: cargo test -- --nocapture
 
-# Run linter checks (fail on warnings)
-cargo clippy -- -D warnings
-# or: make clippy
+# Run all lint checks (fmt-check, clippy, sh:lint, mcp:inspector-lint)
+mise run lint
 
-# Check code formatting
-cargo fmt --all -- --check
-# or: make format
+# Run individual checks
+mise run fmt-check          # cargo fmt --all -- --check
+mise run clippy             # cargo clippy -- -D warnings
+mise run sh:lint            # shellcheck & shfmt check on bin/*.sh
+mise run mcp:inspector-lint # @modelcontextprotocol/inspector strict tools/list check (0 errors, 0 warnings)
 
-# Format code
-cargo fmt --all
+# Format Rust code and shell scripts
+mise run fmt
 
 # Run security audit on dependencies
 cargo audit
 
-# Run full CI suite via make
-make ci
+# Run full CI suite
+mise run ci
 ```
 
 ### Pre-Completion Rule
-Always ensure `cargo test`, `cargo clippy -- -D warnings`, and `cargo fmt -- --check` pass with zero warnings or errors before concluding tasks.
+Always ensure `mise run ci` (including `fmt-check`, `clippy`, `sh:lint`, `mcp:inspector-lint`, `test`, and `build`) passes with zero warnings or errors before concluding tasks.
 
 ---
 
@@ -126,9 +136,10 @@ Always ensure `cargo test`, `cargo clippy -- -D warnings`, and `cargo fmt -- --c
 ### 6.4 Defensive Design & Concurrency Protection
 - Avoid unhandled `.unwrap()` on user input or process I/O.
 - Conversions (`From<Cmd> for String`, `From<Cmd> for Command`) must safely handle empty command vectors without panicking.
-- In the MCP server (`src/mcp.rs`), synchronous child process executions are offloaded to `tokio::task::spawn_blocking` to avoid starving the async Tokio runtime when awaiting user dialog interactions.
+- In the MCP server (`src/mcp/mod.rs`), synchronous child process executions are offloaded to `tokio::task::spawn_blocking` to avoid starving the async Tokio runtime when awaiting user dialog interactions.
 - Dialog and alert buttons are validated to enforce AppleScript's upper limit of 3 buttons.
-- All UI-mutating MCP tools in `src/mcp.rs` must declare `ToolAnnotations` with `read_only_hint = false`, `destructive_hint = false`, `idempotent_hint = false`, and `open_world_hint = false`.
+- All UI-mutating MCP tools in `src/mcp/mod.rs` must declare `ToolAnnotations` with `read_only_hint = false`, `destructive_hint = false`, `idempotent_hint = false`, and `open_world_hint = false`.
+- All MCP tool input and output JSON schemas are normalized via `src/mcp/schema.rs` (`normalize_tool_router`) to split multi-type arrays (e.g. `["string", "null"]`) into single-type `anyOf` branches so `@modelcontextprotocol/inspector --strict` passes with zero warnings across strict single-type MCP clients.
 
 ### 6.5 Anti-Spoofing & Origin Attribution
 - All displayed notifications, alerts, and dialogs automatically identify `scptdisplay` as their source to prevent notification spoofing, phishing, and deceptive system dialogs:
