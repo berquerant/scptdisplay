@@ -3,6 +3,8 @@ name = "scptdisplay"
 version = "0.6.0"
 edition = "2021"
 authors = ["berquerant"]
+description = "Display notifications, alerts, and dialogs on macOS via AppleScript with structured JSON output and MCP server support"
+license = "MIT"
 readme = "README.md"
 repository = "https://github.com/berquerant/scptdisplay"
 

@@ -15,7 +15,7 @@ impl Cmd {
             self.0.push(x.into());
         }
     }
-    /// Add key and value if value if not None.
+    /// Add key and value if value is not None.
     pub fn pair<S: Into<String>, T: Into<String>>(&mut self, key: S, value: Option<T>) {
         if let Some(x) = value {
             self.0.push(key.into());

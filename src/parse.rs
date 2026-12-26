@@ -9,8 +9,18 @@ impl Input {
         format!("\"{escaped}\"")
     }
 
+    // Accept only canonical unsigned decimal u8 literals (e.g. "0", "1", "255").
+    // Rejecting "+1" or leading-zero forms like "01" ensures button names or paths
+    // with signs/zero-padding are safely quoted instead of interpolated as bare tokens.
+    fn is_canonical_u8(x: &str) -> bool {
+        !x.is_empty()
+            && x.bytes().all(|b| b.is_ascii_digit())
+            && (x.len() == 1 || !x.starts_with('0'))
+            && x.parse::<u8>().is_ok()
+    }
+
     pub fn integer_or_text(x: &str) -> String {
-        if x.parse::<u8>().is_ok() {
+        if Self::is_canonical_u8(x) {
             x.into()
         } else {
             Input::quoted(x)
@@ -21,7 +31,7 @@ impl Input {
         const CONSTANTS: &[&str] = &["stop", "note", "caution"];
         if let Some(&c) = CONSTANTS.iter().find(|&&c| c.eq_ignore_ascii_case(x)) {
             c.to_string()
-        } else if x.parse::<u8>().is_ok() {
+        } else if Self::is_canonical_u8(x) {
             x.into()
         } else {
             Input::quoted(x)
@@ -56,6 +66,10 @@ impl Output {
         }
     }
 
+    // Parses AppleScript source-format records emitted by `osascript -s s`
+    // (e.g. `{button returned:"OK", text returned:"hello", gave up:false}`).
+    // macOS `osascript -s s` emits literal newlines/tabs inside quoted strings and
+    // escapes only `\"` and `\\`, so only backslash-escaped single characters are unescaped.
     fn parse_source_record(x: &str) -> StringMap {
         let mut m = StringMap::new();
         let chars: Vec<char> = x.chars().collect();
@@ -130,6 +144,9 @@ impl Output {
         m
     }
 
+    // Retained as a backwards-compatible fallback for unquoted `osascript` record output.
+    // Anchoring splits on `KNOWN_KEYS` preserves embedded commas and colons inside values
+    // when standard dialog/alert keys are present.
     fn parse_legacy_record(x: &str) -> StringMap {
         const KNOWN_KEYS: &[&str] = &["button returned", "text returned", "gave up"];
 
@@ -264,6 +281,39 @@ mod tests {
             ("text returned".to_string(), "hello".to_string()),
         ])
     );
+    test_output_record!(
+        test_record_source_format_literal_newlines_and_tabs,
+        "{button returned:\"OK\", text returned:\"line1\nline2\tend\", gave up:false}",
+        StringMap::from([
+            ("button returned".to_string(), "OK".to_string()),
+            ("text returned".to_string(), "line1\nline2\tend".to_string()),
+            ("gave up".to_string(), "false".to_string()),
+        ])
+    );
+    test_output_record!(
+        test_record_source_format_multibyte_utf8,
+        "{button returned:\"はい\", text returned:\"日本語テスト 🎉\", gave up:false}",
+        StringMap::from([
+            ("button returned".to_string(), "はい".to_string()),
+            ("text returned".to_string(), "日本語テスト 🎉".to_string()),
+            ("gave up".to_string(), "false".to_string()),
+        ])
+    );
+    test_output_record!(
+        test_record_source_format_empty_braces,
+        "{}",
+        StringMap::new()
+    );
+    test_output_record!(
+        test_record_source_format_malformed_no_colon,
+        "{not_a_record}",
+        StringMap::new()
+    );
+    test_output_record!(
+        test_record_source_format_unterminated_quote,
+        "{text returned:\"unterminated}",
+        StringMap::from([("text returned".to_string(), "unterminated".to_string())])
+    );
 
     macro_rules! test_input_quoted {
         ($name:ident, $input:expr, $want:expr) => {
@@ -276,6 +326,11 @@ mod tests {
     }
 
     test_input_quoted!(test_quoted_plain, "hello", "\"hello\"");
+    test_input_quoted!(
+        test_quoted_multibyte,
+        "日本語\"テスト\"",
+        "\"日本語\\\"テスト\\\"\""
+    );
     test_input_quoted!(test_quoted_quotes, "foo\"bar", "\"foo\\\"bar\"");
     test_input_quoted!(test_quoted_backslash, "foo\\bar", "\"foo\\\\bar\"");
     test_input_quoted!(
@@ -294,7 +349,13 @@ mod tests {
         };
     }
 
+    test_input_integer_or_text!(test_integer_or_text_0, "0", "0");
     test_input_integer_or_text!(test_integer_or_text_1, "1", "1");
+    test_input_integer_or_text!(test_integer_or_text_255, "255", "255");
+    test_input_integer_or_text!(test_integer_or_text_256, "256", "\"256\"");
+    test_input_integer_or_text!(test_integer_or_text_plus_sign, "+1", "\"+1\"");
+    test_input_integer_or_text!(test_integer_or_text_minus_sign, "-1", "\"-1\"");
+    test_input_integer_or_text!(test_integer_or_text_leading_zero, "01", "\"01\"");
     test_input_integer_or_text!(test_integer_or_text_one, "one", "\"one\"");
 
     macro_rules! test_input_icon {
@@ -314,6 +375,9 @@ mod tests {
     test_input_icon!(test_icon_0, "0", "0");
     test_input_icon!(test_icon_1, "1", "1");
     test_input_icon!(test_icon_2, "2", "2");
+    test_input_icon!(test_icon_plus_sign, "+1", "\"+1\"");
+    test_input_icon!(test_icon_leading_zero, "01", "\"01\"");
+    test_input_icon!(test_icon_256, "256", "\"256\"");
     test_input_icon!(test_icon_custom, "custom.icns", "\"custom.icns\"");
     test_input_icon!(
         test_icon_injection,

@@ -8,6 +8,14 @@ use crate::parse::Input;
 
 impl Commands {
     pub(crate) fn cmd(&self) -> Cmd {
+        self.build_cmd(false)
+    }
+
+    pub(crate) fn script_for_logging(&self) -> String {
+        String::from(self.build_cmd(true))
+    }
+
+    fn build_cmd(&self, redact_secrets: bool) -> Cmd {
         match self {
             Commands::Notification {
                 text,
@@ -69,11 +77,14 @@ impl Commands {
                 let mut c = Cmd::new("display dialog");
                 let text_with_origin = append_origin_tag(text);
                 let title_with_origin = format_dialog_title_origin(title.as_deref());
+                let answer_for_cmd = if redact_secrets && *hidden_answer && default_answer.is_some()
+                {
+                    Some("[REDACTED]")
+                } else {
+                    default_answer.as_deref()
+                };
                 c.arg(Some(Input::quoted(&text_with_origin)));
-                c.pair(
-                    "default answer",
-                    default_answer.as_deref().map(Input::quoted),
-                );
+                c.pair("default answer", answer_for_cmd.map(Input::quoted));
                 c.arg(hidden_answer.then_some("hidden answer"));
                 if !buttons.is_empty() {
                     c.pair("buttons", Some(Input::apple_script_list(buttons.clone())));
@@ -95,48 +106,6 @@ impl Commands {
                 c
             }
             Commands::Mcp => Cmd::new("osascript"),
-        }
-    }
-
-    pub(crate) fn script_for_logging(&self) -> String {
-        match self {
-            Commands::Dialog {
-                text,
-                default_answer,
-                hidden_answer: true,
-                buttons,
-                default_button,
-                cancel_button,
-                title,
-                icon,
-                giving_up_after,
-            } if default_answer.is_some() => {
-                let mut c = Cmd::new("display dialog");
-                let text_with_origin = append_origin_tag(text);
-                let title_with_origin = format_dialog_title_origin(title.as_deref());
-                c.arg(Some(Input::quoted(&text_with_origin)));
-                c.pair("default answer", Some(Input::quoted("[REDACTED]")));
-                c.arg(Some("hidden answer"));
-                if !buttons.is_empty() {
-                    c.pair("buttons", Some(Input::apple_script_list(buttons.clone())));
-                }
-                c.pair(
-                    "default button",
-                    default_button.as_deref().map(Input::integer_or_text),
-                );
-                c.pair(
-                    "cancel button",
-                    cancel_button.as_deref().map(Input::integer_or_text),
-                );
-                c.pair(
-                    "with title",
-                    title_with_origin.as_deref().map(Input::quoted),
-                );
-                c.pair("with icon", icon.as_deref().map(Input::icon));
-                c.pair("giving up after", giving_up_after.map(|x| format!("{x}")));
-                String::from(c)
-            }
-            _ => String::from(self.cmd()),
         }
     }
 }

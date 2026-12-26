@@ -1,49 +1,43 @@
 use super::args::Commands;
-use crate::parse::Output;
+use super::osascript_cmd;
+use crate::parse::{Output, StringMap};
 use crate::response::{Data, Response};
 use anyhow::{Error, Result};
+
+fn parse_gave_up(record: &StringMap) -> bool {
+    record.get("gave up").is_some_and(|v| v == "true")
+}
 
 impl Commands {
     pub fn parse_stdout(&self, output: Vec<u8>) -> Result<Data> {
         match self {
-            Commands::Mcp => Ok(Data::Notification {}),
-            Commands::Notification { .. } => Ok(Data::Notification {}),
-            Commands::Dialog { .. } => match String::from_utf8(output) {
-                Err(err) => Err(Error::new(err)),
-                Ok(x) => {
-                    let r = Output::record(&x);
-                    let text = r.get("text returned").cloned();
-                    let button = r.get("button returned").cloned();
-                    let gave_up = match r.get("gave up") {
-                        None => false,
-                        Some(x) => x == "true",
-                    };
-                    Ok(Data::Dialog {
-                        raw: x,
-                        record: r,
-                        text,
-                        button,
-                        gave_up,
-                    })
-                }
-            },
-            Commands::Alert { .. } => match String::from_utf8(output) {
-                Err(err) => Err(Error::new(err)),
-                Ok(x) => {
-                    let r = Output::record(&x);
-                    let button = r.get("button returned").cloned();
-                    let gave_up = match r.get("gave up") {
-                        None => false,
-                        Some(x) => x == "true",
-                    };
-                    Ok(Data::Alert {
-                        raw: x,
-                        record: r,
-                        button,
-                        gave_up,
-                    })
-                }
-            },
+            Commands::Mcp | Commands::Notification { .. } => Ok(Data::Notification {}),
+            Commands::Dialog { .. } => {
+                let raw = String::from_utf8(output).map_err(Error::new)?;
+                let record = Output::record(&raw);
+                let text = record.get("text returned").cloned();
+                let button = record.get("button returned").cloned();
+                let gave_up = parse_gave_up(&record);
+                Ok(Data::Dialog {
+                    raw,
+                    record,
+                    text,
+                    button,
+                    gave_up,
+                })
+            }
+            Commands::Alert { .. } => {
+                let raw = String::from_utf8(output).map_err(Error::new)?;
+                let record = Output::record(&raw);
+                let button = record.get("button returned").cloned();
+                let gave_up = parse_gave_up(&record);
+                Ok(Data::Alert {
+                    raw,
+                    record,
+                    button,
+                    gave_up,
+                })
+            }
         }
     }
 
@@ -54,20 +48,41 @@ impl Commands {
             self.script_for_logging()
         );
 
-        let mut child = std::process::Command::new(osascript)
-            .arg("-s")
-            .arg("s")
+        let mut command = std::process::Command::from(osascript_cmd(osascript));
+        let mut child = command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()?;
 
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            let _ = stdin.write_all(script.as_bytes());
+        let write_handle = child.stdin.take().map(|mut stdin| {
+            std::thread::spawn(move || {
+                use std::io::Write;
+                stdin.write_all(script.as_bytes())
+            })
+        });
+
+        let output = child.wait_with_output()?;
+
+        if let Some(handle) = write_handle {
+            match handle.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) if err.kind() == std::io::ErrorKind::BrokenPipe => {
+                    log::debug!("osascript closed stdin early (BrokenPipe): {err}");
+                }
+                Ok(Err(err)) => {
+                    log::warn!("failed to write script to osascript stdin: {err}");
+                    return Err(err);
+                }
+                Err(_) => {
+                    return Err(std::io::Error::other(
+                        "stdin writer thread panicked while feeding osascript",
+                    ));
+                }
+            }
         }
 
-        child.wait_with_output()
+        Ok(output)
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -89,40 +104,37 @@ impl Commands {
         Ok(())
     }
 
-    pub fn execute(&self, osascript: &str) -> Result<Data> {
+    fn run_osascript(&self, osascript: &str) -> std::result::Result<Data, (Error, Option<i32>)> {
         if matches!(self, Commands::Mcp) {
-            anyhow::bail!("Cannot execute osascript for Mcp command");
+            return Err((
+                anyhow::anyhow!("Cannot execute osascript for Mcp command"),
+                None,
+            ));
         }
-        self.validate()?;
-        let output = self.execute_process(osascript)?;
+        self.validate().map_err(|err| (err, None))?;
+        let output = self
+            .execute_process(osascript)
+            .map_err(|err| (Error::new(err), None))?;
         if output.status.success() {
-            self.parse_stdout(output.stdout)
+            self.parse_stdout(output.stdout).map_err(|err| (err, None))
         } else {
-            let msg = String::from_utf8(output.stderr).unwrap_or_else(|e| e.to_string());
-            anyhow::bail!("{msg}")
+            let code = output.status.code();
+            let err = match String::from_utf8(output.stderr) {
+                Ok(msg) => anyhow::anyhow!(msg),
+                Err(err) => Error::new(err),
+            };
+            Err((err, code))
         }
     }
 
+    pub fn execute(&self, osascript: &str) -> Result<Data> {
+        self.run_osascript(osascript).map_err(|(err, _)| err)
+    }
+
     pub fn execute_response(&self, osascript: &str) -> Response {
-        if matches!(self, Commands::Mcp) {
-            return anyhow::anyhow!("Cannot execute osascript for Mcp command").into();
-        }
-        if let Err(err) = self.validate() {
-            return err.into();
-        }
-        match self.execute_process(osascript) {
-            Err(err) => Error::new(err).into(),
-            Ok(output) => {
-                if output.status.success() {
-                    Response::from(self.parse_stdout(output.stdout))
-                } else {
-                    let code = output.status.code();
-                    match String::from_utf8(output.stderr) {
-                        Ok(msg) => Response::from_err_with_code(anyhow::anyhow!(msg), code),
-                        Err(err) => Response::from_err_with_code(Error::new(err), code),
-                    }
-                }
-            }
+        match self.run_osascript(osascript) {
+            Ok(data) => Response::from(data),
+            Err((err, code)) => Response::from_err_with_code(err, code),
         }
     }
 }
@@ -335,6 +347,21 @@ mod tests {
         };
         let resp = cmd.execute_response("false");
         assert!(resp.is_err());
+    }
+
+    #[test]
+    fn test_execute_response_large_payload_broken_pipe() {
+        let large_text = "x".repeat(128 * 1024);
+        let cmd = Commands::Notification {
+            text: Some(large_text),
+            title: None,
+            subtitle: None,
+            sound_name: None,
+        };
+        let ok_resp = cmd.execute_response("true");
+        assert!(!ok_resp.is_err());
+        let err_resp = cmd.execute_response("false");
+        assert!(err_resp.is_err());
     }
 
     #[test]

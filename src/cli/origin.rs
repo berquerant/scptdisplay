@@ -1,10 +1,17 @@
+//! Mandatory origin attribution helpers.
+//!
+//! All notifications, alerts, and dialogs unconditionally identify `scptdisplay`
+//! as their source to prevent spoofing system prompts. Whitespace-only text,
+//! messages, and titles are treated as empty so blank inputs cannot hide origin
+//! attribution or produce stray leading blank lines.
+
 pub(crate) const ORIGIN_TAG: &str = "(via scptdisplay)";
 pub(crate) const ORIGIN_NAME: &str = "scptdisplay";
 
 pub(crate) fn append_origin_tag(text: &str) -> String {
     if text.contains(ORIGIN_TAG) {
         text.to_string()
-    } else if text.is_empty() {
+    } else if text.trim().is_empty() {
         ORIGIN_TAG.to_string()
     } else {
         format!("{}\n{ORIGIN_TAG}", text.trim_end())
@@ -25,7 +32,8 @@ pub(crate) fn format_notification_origin(
 
 pub(crate) fn format_alert_message_origin(message: Option<&str>) -> Option<String> {
     match message {
-        None | Some("") => Some(ORIGIN_TAG.to_string()),
+        None => Some(ORIGIN_TAG.to_string()),
+        Some(m) if m.trim().is_empty() => Some(ORIGIN_TAG.to_string()),
         Some(m) if m.contains(ORIGIN_TAG) => Some(m.to_string()),
         Some(m) => Some(format!("{}\n{ORIGIN_TAG}", m.trim_end())),
     }
@@ -33,8 +41,8 @@ pub(crate) fn format_alert_message_origin(message: Option<&str>) -> Option<Strin
 
 pub(crate) fn format_dialog_title_origin(title: Option<&str>) -> Option<String> {
     match title {
-        None | Some("") => Some(ORIGIN_NAME.to_string()),
-        Some(t) => Some(t.to_string()),
+        Some(t) if !t.trim().is_empty() => Some(t.to_string()),
+        _ => Some(ORIGIN_NAME.to_string()),
     }
 }
 
@@ -45,6 +53,7 @@ mod tests {
     #[test]
     fn test_append_origin_tag() {
         assert_eq!(append_origin_tag(""), "(via scptdisplay)");
+        assert_eq!(append_origin_tag("   \t\n"), "(via scptdisplay)");
         assert_eq!(append_origin_tag("hello"), "hello\n(via scptdisplay)");
         assert_eq!(append_origin_tag("hello\n"), "hello\n(via scptdisplay)");
         assert_eq!(
@@ -87,6 +96,10 @@ mod tests {
             Some("(via scptdisplay)".to_string())
         );
         assert_eq!(
+            format_alert_message_origin(Some("   ")),
+            Some("(via scptdisplay)".to_string())
+        );
+        assert_eq!(
             format_alert_message_origin(Some("error")),
             Some("error\n(via scptdisplay)".to_string())
         );
@@ -108,6 +121,10 @@ mod tests {
         );
         assert_eq!(
             format_dialog_title_origin(Some("")),
+            Some("scptdisplay".to_string())
+        );
+        assert_eq!(
+            format_dialog_title_origin(Some("   \t")),
             Some("scptdisplay".to_string())
         );
         assert_eq!(

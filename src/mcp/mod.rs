@@ -13,9 +13,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ScptdisplayMcpServer {
     osascript: String,
+}
+
+impl Default for ScptdisplayMcpServer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ScptdisplayMcpServer {
@@ -349,6 +355,12 @@ mod tests {
             }
             _ => {}
         }
+    }
+
+    #[test]
+    fn test_default_server_uses_default_osascript() {
+        let server = ScptdisplayMcpServer::default();
+        assert_eq!(server.osascript, "/usr/bin/osascript");
     }
 
     #[tokio::test]

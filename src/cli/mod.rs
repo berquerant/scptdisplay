@@ -9,12 +9,16 @@ use crate::cmd::Cmd;
 use crate::response::{Data, Response};
 use anyhow::Result;
 
+pub(crate) fn osascript_cmd(osascript: &str) -> Cmd {
+    let mut c = Cmd::new(osascript);
+    c.arg(Some("-s"));
+    c.arg(Some("s"));
+    c
+}
+
 impl Cli {
     pub fn cmd(&self) -> Cmd {
-        let mut c = Cmd::new(&self.osascript);
-        c.arg(Some("-s"));
-        c.arg(Some("s"));
-        c
+        osascript_cmd(&self.osascript)
     }
     pub fn script(&self) -> Cmd {
         self.command.cmd()

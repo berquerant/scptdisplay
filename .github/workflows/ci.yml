@@ -28,4 +28,4 @@ jobs:
       lint-command: mise run lint
       test-command: mise run test
       build-command: mise run build
-      run-audit: false
+      run-audit: true

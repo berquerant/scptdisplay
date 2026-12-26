@@ -60,9 +60,9 @@ impl From<Result<Data>> for Response {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub enum Code {
-    #[serde(rename(serialize = "ok"))]
+    #[serde(rename = "ok")]
     Ok,
-    #[serde(rename(serialize = "error"))]
+    #[serde(rename = "error")]
     Err,
 }
 
@@ -78,9 +78,9 @@ impl fmt::Display for Code {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub enum Data {
-    #[serde(rename(serialize = "notification"))]
+    #[serde(rename = "notification")]
     Notification {},
-    #[serde(rename(serialize = "dialog"))]
+    #[serde(rename = "dialog")]
     Dialog {
         raw: String,
         record: HashMap<String, String>,
@@ -88,7 +88,7 @@ pub enum Data {
         button: Option<String>,
         gave_up: bool,
     },
-    #[serde(rename(serialize = "alert"))]
+    #[serde(rename = "alert")]
     Alert {
         raw: String,
         record: HashMap<String, String>,
@@ -111,5 +111,40 @@ mod tests {
 
         let err_from = Response::from(anyhow::anyhow!("error 2"));
         assert!(err_from.is_err());
+    }
+
+    #[test]
+    fn test_response_serde_roundtrip() {
+        let cases = vec![
+            Response::from(Data::Notification {}),
+            Response::from(Data::Dialog {
+                raw: "{button returned:\"OK\", text returned:\"Alice\", gave up:false}\n"
+                    .to_string(),
+                record: HashMap::from([
+                    ("button returned".to_string(), "OK".to_string()),
+                    ("text returned".to_string(), "Alice".to_string()),
+                    ("gave up".to_string(), "false".to_string()),
+                ]),
+                text: Some("Alice".to_string()),
+                button: Some("OK".to_string()),
+                gave_up: false,
+            }),
+            Response::from(Data::Alert {
+                raw: "{button returned:\"OK\", gave up:false}\n".to_string(),
+                record: HashMap::from([
+                    ("button returned".to_string(), "OK".to_string()),
+                    ("gave up".to_string(), "false".to_string()),
+                ]),
+                button: Some("OK".to_string()),
+                gave_up: false,
+            }),
+            Response::from_err_with_code(anyhow::anyhow!("execution error"), Some(1)),
+        ];
+
+        for orig in cases {
+            let json = serde_json::to_string(&orig).expect("serialize response");
+            let decoded: Response = serde_json::from_str(&json).expect("deserialize response");
+            assert_eq!(orig, decoded);
+        }
     }
 }

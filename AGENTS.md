@@ -53,7 +53,7 @@ scptdisplay/
 │   ├── lib.rs               # Library root re-exporting modules for internal and external use
 │   ├── main.rs              # Application entry point: logging, argument parsing, child process execution, exit status handling
 │   ├── cli/                 # CLI module: argument parsing, AppleScript synthesis, and process execution
-│   │   ├── mod.rs           # CLI module root and `Cli` wrapper methods
+│   │   ├── mod.rs           # CLI module root, shared `osascript -s s` builder, and `Cli` wrapper methods
 │   │   ├── args.rs          # Clap CLI definition (`Cli`, `Commands`, `AlertType`) and debug redaction
 │   │   ├── exec.rs          # Process execution, button count validation, and stdout parsing
 │   │   ├── origin.rs        # Anti-spoofing origin attribution helpers and formatting
@@ -64,9 +64,12 @@ scptdisplay/
 │   │   └── schema.rs        # JSON Schema normalization splitting multi-type arrays into `anyOf` branches
 │   ├── parse.rs             # AppleScript input escaping (`Input`) and record output parsing (`Output`)
 │   └── response.rs          # Unified JSON `Response`, status `Code`, and subcommand `Data` models
+├── tests/
+│   └── cli_integration.rs   # Binary CLI integration tests (exit status contract, JSON output, stdin delivery)
 ├── .mise.toml               # mise toolchain and task definitions
 ├── Cargo.lock               # Cargo dependency lockfile
 ├── Cargo.toml               # Package manifest and dependencies
+├── LICENSE                  # MIT License
 ├── README.md                # User-facing documentation and usage guide
 └── AGENTS.md                # Agent operational guide and architecture documentation
 ```
@@ -116,7 +119,7 @@ Always ensure `mise run ci` (including `fmt-check`, `clippy`, `sh:lint`, `mcp:in
   - `0`: Process successfully spawned, executed, and output parsed.
   - `1`: Any failure occurs (e.g., spawn failure, osascript non-zero exit, unparseable output).
 - **Enforcement**:
-  - In `src/main.rs`, always inspect `result.is_err()` and terminate via `std::process::exit(1)` when false/error.
+  - In `src/main.rs`, always inspect `result.is_err()` and terminate via `std::process::exit(1)` when `true` (error).
   - Even on error, `scptdisplay` prints the error `Response` JSON to `stdout` before exiting.
 
 ### 6.2 Security & AppleScript Injection Prevention
@@ -124,7 +127,7 @@ Always ensure `mise run ci` (including `fmt-check`, `clippy`, `sh:lint`, `mcp:in
   - Never interpolate raw user input into AppleScript command strings.
   - Always use `Input::quoted()` in `src/parse.rs`, which escapes backslashes (`\` → `\\`) and double quotes (`"` → `\"`) to prevent string boundary breakouts and arbitrary AppleScript command injection (`do shell script`).
 - **Standard Input Payload Delivery**:
-  - Always pass AppleScript command payloads to `osascript` via `stdin` piping rather than command-line arguments (`-e`). This prevents sensitive prompts and passwords from being exposed in process table listings (`ps aux`) and avoids OS command-line length limits (`ARG_MAX`).
+  - Always pass AppleScript command payloads to `osascript` via `stdin` piping rather than command-line arguments (`-e`), writing stdin on a dedicated thread while `wait_with_output` drains stdout/stderr to prevent pipe buffer deadlocks on large payloads. This also prevents sensitive prompts and passwords from being exposed in process table listings (`ps aux`) and avoids OS command-line length limits (`ARG_MAX`).
 - **Enumerations for Options**:
   - Arguments that map to unquoted AppleScript keywords (such as `--as` in `alert`) must be constrained using `clap::ValueEnum` (e.g. `AlertType`) rather than free-form `String`.
 
@@ -144,8 +147,8 @@ Always ensure `mise run ci` (including `fmt-check`, `clippy`, `sh:lint`, `mcp:in
 ### 6.5 Anti-Spoofing & Origin Attribution
 - All displayed notifications, alerts, and dialogs automatically identify `scptdisplay` as their source to prevent notification spoofing, phishing, and deceptive system dialogs:
   - **Notification**: Sets `subtitle` to `"via scptdisplay"` if omitted, or appends `\n(via scptdisplay)` to `text` when a custom `subtitle` without `scptdisplay` is provided.
-  - **Alert**: Sets `message` to `"(via scptdisplay)"` if omitted, or appends `\n(via scptdisplay)` to existing `message`.
-  - **Dialog**: Appends `\n(via scptdisplay)` to the prompt `text` and defaults the window title to `"scptdisplay"` if omitted.
+  - **Alert**: Sets `message` to `"(via scptdisplay)"` if omitted or whitespace-only, or appends `\n(via scptdisplay)` to existing `message`.
+  - **Dialog**: Appends `\n(via scptdisplay)` to the prompt `text` and defaults the window title to `"scptdisplay"` if omitted or whitespace-only.
 - This origin attribution is enforced uniformly in `Commands::cmd` for both direct CLI invocations and MCP server tool calls with no opt-out mechanism.
 
 ---
