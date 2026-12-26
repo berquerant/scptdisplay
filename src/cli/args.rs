@@ -37,7 +37,7 @@ impl AlertType {
 ///     see https://docs.rs/env_logger/latest/env_logger/
 #[derive(Debug, Parser)]
 #[command(name = "scptdisplay")]
-#[command(version, about)]
+#[command(version)]
 pub struct Cli {
     /// osascript command.
     #[arg(long = "osascript", default_value = "/usr/bin/osascript")]
@@ -63,7 +63,7 @@ pub enum Commands {
     ///   1 failed to process.
     ///
     /// See https://developer.apple.com/library/archive/documentation/AppleScript/Conceptual/AppleScriptLangGuide/reference/ASLR_cmds.html#//apple_ref/doc/uid/TP40000983-CH216-SW224
-    #[command(about, verbatim_doc_comment, arg_required_else_help = true, visible_aliases = &["n", "notify"])]
+    #[command(verbatim_doc_comment, arg_required_else_help = true, visible_aliases = &["n", "notify"])]
     Notification {
         /// The body text of the notification.
         /// At least one of this and the title must be specified.
@@ -109,20 +109,21 @@ pub enum Commands {
     ///   1 failed to process.
     ///
     /// Caution:
-    ///   If you specify a string containing characters such as commas or colons in default_answer or buttons, it may not correctly identify the selected button or text.
+    ///   Output is requested in AppleScript source format (`-s s`) so commas and colons in button names are parsed safely. Legacy unquoted output fallback may still be ambiguous if button names contain commas or colons.
     ///
     /// See https://developer.apple.com/library/archive/documentation/AppleScript/Conceptual/AppleScriptLangGuide/reference/ASLR_cmds.html#//apple_ref/doc/uid/TP40000983-CH216-SW11
-    #[command(about, verbatim_doc_comment, arg_required_else_help = true, visible_aliases = &["a"])]
+    #[command(verbatim_doc_comment, arg_required_else_help = true, visible_aliases = &["a"])]
     Alert {
         /// The alert text, which is displayed in emphasized system font.
         #[arg(value_name = "TEXT", num_args = 1, value_parser = clap::value_parser!(String), verbatim_doc_comment)]
         text: String,
         /// An explanatory message, which is displayed in small system font, below the alert text.
+        /// "(via scptdisplay)" is automatically added for origin attribution.
         #[arg(long = "message", verbatim_doc_comment)]
         message: Option<String>,
         /// The type of alert to show. You can specify one of the following alert types:
         ///   informational: the standard alert dialog
-        ///   warning: the alert dialog dialog is badged with a warning icon
+        ///   warning: the alert dialog is badged with a warning icon
         ///   critical: currently the same as the standard alert dialog
         #[arg(
             short = 't',
@@ -132,7 +133,7 @@ pub enum Commands {
             verbatim_doc_comment
         )]
         alert_type: AlertType,
-        /// A list of up to three button names.
+        /// A list of up to three button names (repeat `--buttons` for each button).
         /// If you supply one name, a button with that name serves as the default and is displayed on the right side of the alert dialog.
         /// If you supply two names, two buttons are displayed on the right, with the second serving as the default button.
         /// If you supply three names, the first is displayed on the left, and the next two on the right, as in the case with two buttons.
@@ -157,7 +158,7 @@ pub enum Commands {
         #[arg(short = 'g', long = "giving_up_after", verbatim_doc_comment)]
         giving_up_after: Option<u8>,
     },
-    /// Displays a dialog containing a message, one to three buttons, and optionally an icon and a ﬁeld in which the user can enter text.
+    /// Displays a dialog containing a message, one to three buttons, and optionally an icon and a field in which the user can enter text.
     ///
     /// Output:
     ///   A json to stdout.
@@ -177,12 +178,13 @@ pub enum Commands {
     ///   1 failed to process.
     ///
     /// Caution:
-    ///   If you specify a string containing characters such as commas or colons in default_answer or buttons, it may not correctly identify the selected button or text.
+    ///   Output is requested in AppleScript source format (`-s s`) so commas and colons in text or button names are parsed safely. Legacy unquoted output fallback may still be ambiguous if values contain commas or colons.
     ///
     /// See https://developer.apple.com/library/archive/documentation/AppleScript/Conceptual/AppleScriptLangGuide/reference/ASLR_cmds.html#//apple_ref/doc/uid/TP40000983-CH216-SW12
-    #[command(about, verbatim_doc_comment, arg_required_else_help = true, visible_aliases = &["d"])]
+    #[command(verbatim_doc_comment, arg_required_else_help = true, visible_aliases = &["d"])]
     Dialog {
         /// The dialog text, which is displayed in emphasized system font.
+        /// "(via scptdisplay)" is automatically appended for origin attribution.
         #[arg(value_name = "TEXT", num_args = 1, value_parser = clap::value_parser!(String), verbatim_doc_comment)]
         text: String,
         /// The initial contents of an editable text field.
@@ -196,7 +198,7 @@ pub enum Commands {
         ///   false: text in the edit field is shown in cleartext.
         #[arg(long = "hidden_answer", verbatim_doc_comment)]
         hidden_answer: bool,
-        /// A list of up to three button names.
+        /// A list of up to three button names (repeat `--buttons` for each button).
         /// Default:
         ///   If you don’t specify any buttons, by default, Cancel and OK buttons are shown, with the OK button set as the default button.
         ///   If you specify any buttons, there is no default or cancel button unless you use the following parameters to specify them.
@@ -214,7 +216,7 @@ pub enum Commands {
         cancel_button: Option<String>,
         /// The dialog window title.
         /// Default:
-        ///   None; no title is displayed.
+        ///   "scptdisplay" (used as fallback for origin attribution when omitted or blank).
         #[arg(short = 't', long = "title", verbatim_doc_comment)]
         title: Option<String>,
         /// The resource name or ID of the icon to display.
@@ -232,7 +234,6 @@ pub enum Commands {
         giving_up_after: Option<u8>,
     },
     /// Start Model Context Protocol (MCP) server over stdio.
-    #[command(about)]
     Mcp,
 }
 
