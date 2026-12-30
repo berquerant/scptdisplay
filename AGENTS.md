@@ -45,7 +45,8 @@ scptdisplay/
 │   ├── dependabot.yml       # Dependabot configuration (cargo, github-actions)
 │   └── workflows/
 │       ├── actions.lock     # GitHub Actions lockfile verified by gh-actions-lock
-│       └── ci.yml           # GitHub Actions CI workflow (rust-mise-ci, actions-lock-verify)
+│       ├── ci.yml           # GitHub Actions CI workflow (rust-mise-ci, actions-lock-verify)
+│       └── release.yml      # GitHub Actions release workflow (verify-release-tag, rust-mise-release)
 ├── bin/
 │   ├── check-mcp-inspector.sh # Runs @modelcontextprotocol/inspector strict tools/list check
 │   └── lint.sh              # Shell script linter/formatter wrapper (shellcheck, shfmt)
